@@ -1,0 +1,320 @@
+name: Validate Plugin and Skills
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Validate plugins, frontmatter, links, and formatting
+        run: |
+          python3 - <<'EOF'
+          import json
+          import pathlib
+          import re
+          import sys
+
+          root = pathlib.Path(".").resolve()
+          plugins_root = root / "plugins"
+          plugin_dirs = sorted(p for p in plugins_root.iterdir() if p.is_dir())
+          if not plugin_dirs:
+              sys.exit("ERROR: no plugins found under plugins/")
+
+          allowed_manifest_keys = {
+              "name", "description", "logo", "suggestedPrompts", "displayName",
+              "version", "author", "homepage", "repository", "disabled",
+          }
+
+          def strip_fenced_blocks(text, md_path):
+              """Remove CommonMark fenced code blocks and fail on unclosed fences."""
+              out = []
+              fence_char = None
+              fence_len = 0
+              for line in text.splitlines(keepends=True):
+                  stripped = line.lstrip(" \t")
+                  m = re.match(r"^(`{3,}|~{3,})(.*)$", stripped.rstrip("\r\n"))
+                  if fence_char is None:
+                      if m:
+                          seq, info = m.group(1), m.group(2)
+                          # Backtick fences cannot contain backticks in info string
+                          if seq[0] == "`" and "`" in info:
+                              out.append(line)
+                          else:
+                              fence_char = seq[0]
+                              fence_len = len(seq)
+                      else:
+                          out.append(line)
+                  else:
+                      close_m = re.match(r"^(" + re.escape(fence_char) + r"{3,})[ \t]*$", stripped.rstrip("\r\n"))
+                      if close_m and len(close_m.group(1)) >= fence_len:
+                          fence_char = None
+                          fence_len = 0
+              if fence_char is not None:
+                  sys.exit(f"ERROR: unclosed fenced code block in {md_path}")
+              return "".join(out)
+
+          def strip_inline_code(text):
+              return re.sub(r"(`+)([^`]|(?<!`)(?!\1)`)*?\1", "", text)
+
+          def extract_relative_link_targets(text, md_path):
+              cleaned = strip_inline_code(strip_fenced_blocks(text, md_path))
+              targets = []
+              for match in re.finditer(r"\[([^\]]+)\]\(([^)]+)\)", cleaned):
+                  raw = match.group(2).strip()
+                  if raw.startswith("<") and ">" in raw:
+                      dest = raw[1:raw.index(">")].strip()
+                  else:
+                      dest = raw.split()[0] if raw else ""
+                  if not dest or dest.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  targets.append(dest)
+              return targets
+
+          def parse_frontmatter_description(fm):
+              lines = fm.splitlines()
+              for i, line in enumerate(lines):
+                  m = re.match(r"^description:\s*(.*)$", line)
+                  if not m:
+                      continue
+                  val = m.group(1).strip()
+                  if val in (">", ">-", ">+", "|", "|-", "|+"):
+                      body = []
+                      for nxt in lines[i + 1:]:
+                          if nxt.startswith((" ", "\t")):
+                              body.append(nxt.strip())
+                          elif nxt.strip() == "":
+                              continue
+                          else:
+                              break
+                      return " ".join(body).strip()
+                  return val.strip("\"' ")
+              return ""
+
+          total_skills = 0
+          for plugin_dir in plugin_dirs:
+              manifest_path = plugin_dir / "plugin.json"
+              if not manifest_path.is_file():
+                  sys.exit(f"ERROR: missing {manifest_path}")
+
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              unknown_keys = sorted(set(manifest) - allowed_manifest_keys)
+              if unknown_keys:
+                  sys.exit(f"ERROR: {manifest_path} contains unknown keys: {unknown_keys}")
+              for req in ("name", "version", "description"):
+                  if not manifest.get(req):
+                      sys.exit(f"ERROR: {manifest_path} missing '{req}'")
+              if manifest["name"] != plugin_dir.name:
+                  sys.exit(f"ERROR: {manifest_path} name '{manifest['name']}' != directory '{plugin_dir.name}'")
+              if not re.match(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", manifest["version"]):
+                  sys.exit(f"ERROR: {manifest_path} version is not SemVer: {manifest['version']}")
+              if "logo" in manifest:
+                  logo_path = (plugin_dir / manifest["logo"]).resolve()
+                  if not logo_path.is_file() or not logo_path.is_relative_to(plugin_dir.resolve()):
+                      sys.exit(f"ERROR: {manifest_path} logo not found inside plugin: {manifest['logo']}")
+
+              rules_dir = plugin_dir / "rules"
+              if rules_dir.is_dir():
+                  for rule_file in sorted(rules_dir.rglob("*.md")):
+                      size = rule_file.stat().st_size
+                      if size > 24000:
+                          sys.exit(f"ERROR: {rule_file} exceeds 24000-byte rule cap ({size} bytes)")
+                      if rule_file.name in ("AGENTS.md", "GEMINI.md"):
+                          rtext = rule_file.read_text(encoding="utf-8")
+                          if rtext.startswith("---\n"):
+                              sys.exit(f"ERROR: {rule_file} must not contain YAML frontmatter")
+
+              skills_dir = plugin_dir / "skills"
+              skill_dirs = sorted(p for p in skills_dir.iterdir() if p.is_dir())
+              if not skill_dirs:
+                  sys.exit(f"ERROR: no skills found in {skills_dir}")
+
+              seen = set()
+              for sdir in skill_dirs:
+                  skill_md = sdir / "SKILL.md"
+                  if not skill_md.is_file():
+                      sys.exit(f"ERROR: missing {skill_md}")
+                  content = skill_md.read_text(encoding="utf-8")
+                  m = re.match(r"^---\n(.*?)\n---\n", content, re.S)
+                  if not m:
+                      sys.exit(f"ERROR: {skill_md} missing YAML frontmatter")
+                  fm = m.group(1)
+                  name_m = re.search(r"^name:\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*$", fm, re.M)
+                  if not name_m:
+                      sys.exit(f"ERROR: {skill_md} missing valid lowercase-hyphenated 'name'")
+                  name = name_m.group(1)
+                  if name != sdir.name:
+                      sys.exit(f"ERROR: {skill_md} name '{name}' != directory '{sdir.name}'")
+                  if name in seen:
+                      sys.exit(f"ERROR: duplicate skill name '{name}'")
+                  seen.add(name)
+                  if not parse_frontmatter_description(fm):
+                      sys.exit(f"ERROR: {skill_md} missing non-empty 'description'")
+
+                  linked_resolved = {
+                      (skill_md.parent / target.split("#")[0]).resolve()
+                      for target in extract_relative_link_targets(content, skill_md)
+                      if not target.startswith("/")
+                  }
+                  refs_dir = sdir / "references"
+                  if refs_dir.is_dir():
+                      for ref_file in sorted(p for p in refs_dir.rglob("*") if p.is_file()):
+                          if ref_file.resolve() not in linked_resolved:
+                              sys.exit(f"ERROR: unlinked reference file {ref_file} not linked in {skill_md}")
+                  total_skills += 1
+
+          # Verify balanced code fences and all relative Markdown links outside fenced/inline code
+          broken_links = []
+          for md in sorted(root.rglob("*.md")):
+              if ".git" in md.parts:
+                  continue
+              text = md.read_text(encoding="utf-8")
+              for target in extract_relative_link_targets(text, md):
+                  if target.startswith("/"):
+                      broken_links.append(f"{md}: absolute path not allowed ({target})")
+                      continue
+                  rel = target.split("#")[0]
+                  resolved = (md.parent / rel).resolve()
+                  if not resolved.is_relative_to(root) or not resolved.exists():
+                      broken_links.append(f"{md}: {target}")
+          if broken_links:
+              sys.exit("ERROR: broken relative links:\n  " + "\n  ".join(broken_links))
+
+          # Verify LF line endings, EOF newline, and no trailing whitespace across text files
+          text_suffixes = {".md", ".json", ".yml", ".yaml", ".sh", ".txt", ".svg", ".cfg"}
+          text_names = {"LICENSE", ".gitignore", ".editorconfig"}
+          ws_errors = []
+          for path in sorted(root.rglob("*")):
+              if not path.is_file() or ".git" in path.parts:
+                  continue
+              if path.suffix not in text_suffixes and path.name not in text_names:
+                  continue
+              raw_bytes = path.read_bytes()
+              if b"\r" in raw_bytes:
+                  ws_errors.append(f"{path}: contains CRLF/CR line endings")
+              text = raw_bytes.decode("utf-8")
+              if not text.endswith("\n"):
+                  ws_errors.append(f"{path}: missing trailing newline")
+              bad_lines = [i + 1 for i, line in enumerate(text.splitlines()) if line.endswith((" ", "\t"))]
+              if bad_lines:
+                  ws_errors.append(f"{path}: trailing whitespace on lines {bad_lines}")
+          if ws_errors:
+              sys.exit("ERROR: formatting issues:\n  " + "\n  ".join(ws_errors))
+
+          print(f"OK: validated {len(plugin_dirs)} plugin(s), {total_skills} skill(s), all links and formatting clean.")
+          EOF
+
+      - name: Lint and test shell scripts
+        run: |
+          bash -n scripts/install-global.sh
+          shellcheck -x scripts/install-global.sh
+
+          TMP_ROOT="$(mktemp -d)"
+          trap 'rm -rf -- "${TMP_ROOT}"' EXIT
+          TMP_HOME="${TMP_ROOT}/home with spaces"
+          mkdir -p -- "${TMP_HOME}"
+          EXPECTED_PLUGINS="$(pwd -P)/plugins"
+
+          ./scripts/install-global.sh --help >/dev/null
+
+          # Dry-run install on fresh HOME does not create plugins.json
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run | grep -Fq "[DRY-RUN] Would add"
+          test ! -e "${TMP_HOME}/.gemini/config/plugins.json"
+
+          # Fresh install creates plugins.json (0600)
+          HOME="${TMP_HOME}" ./scripts/install-global.sh | grep -Fq "Added"
+          test "$(stat -c %a "${TMP_HOME}/.gemini/config/plugins.json")" = "600"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert any(e.get("path")==sys.argv[2] for e in d["entries"])' \
+            "${TMP_HOME}/.gemini/config/plugins.json" "${EXPECTED_PLUGINS}"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh | grep -Fq "Already present"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run | grep -Fq "Already present"
+
+          # Dry-run uninstall & real uninstall
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run --uninstall | grep -Fq "[DRY-RUN] Would remove"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --uninstall | grep -Fq "Removed"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert all(e.get("path")!=sys.argv[2] for e in d["entries"])' \
+            "${TMP_HOME}/.gemini/config/plugins.json" "${EXPECTED_PLUGINS}"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --uninstall | grep -Fq "Not present"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run --uninstall | grep -Fq "Not present"
+
+          # Preserve existing directory mode, file mode, unrelated keys/entries, and canonicalize trailing slash
+          chmod 0750 "${TMP_HOME}/.gemini/config"
+          cat > "${TMP_HOME}/.gemini/config/plugins.json" <<JSON
+          {
+            "inherits": [{"path": "/shared/plugins.json"}],
+            "entries": [
+              {"path": "/other/plugins", "exclude": ["exp-.*"]},
+              {"path": "${EXPECTED_PLUGINS}/"}
+            ]
+          }
+          JSON
+          chmod 0644 "${TMP_HOME}/.gemini/config/plugins.json"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh | grep -Fq "Already present"
+          test "$(stat -c %a "${TMP_HOME}/.gemini/config")" = "750"
+          test "$(stat -c %a "${TMP_HOME}/.gemini/config/plugins.json")" = "644"
+          HOME="${TMP_HOME}" ./scripts/install-global.sh --uninstall | grep -Fq "Removed"
+          test "$(stat -c %a "${TMP_HOME}/.gemini/config")" = "750"
+          test "$(stat -c %a "${TMP_HOME}/.gemini/config/plugins.json")" = "644"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["inherits"]==[{"path":"/shared/plugins.json"}]; assert d["entries"]==[{"path":"/other/plugins","exclude":["exp-.*"]}]' \
+            "${TMP_HOME}/.gemini/config/plugins.json"
+
+          # Symlinked script invocation & symlinked plugins.json preservation
+          LINK_BIN="${TMP_ROOT}/install-link"
+          ln -s "$(pwd -P)/scripts/install-global.sh" "${LINK_BIN}"
+          DOT_JSON="${TMP_ROOT}/dotfiles-plugins.json"
+          printf '{"entries": []}\n' > "${DOT_JSON}"
+          rm -f "${TMP_HOME}/.gemini/config/plugins.json"
+          ln -s "${DOT_JSON}" "${TMP_HOME}/.gemini/config/plugins.json"
+          HOME="${TMP_HOME}" "${LINK_BIN}" | grep -Fq "Added"
+          test -L "${TMP_HOME}/.gemini/config/plugins.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert any(e.get("path")==sys.argv[2] for e in d["entries"])' \
+            "${DOT_JSON}" "${EXPECTED_PLUGINS}"
+
+          # Helper for negative assertions (bare `!` is exempt from `set -e` in Bash)
+          expect_fail() {
+            if "$@" 2>/dev/null; then
+              echo "ERROR: expected failure but succeeded: $*" >&2
+              exit 1
+            fi
+          }
+
+          # Error handling: invalid JSON (including --dry-run), non-object, non-array entries, broken/circular symlinks, non-dir parent paths, empty HOME, unknown flag
+          printf '{bad json' > "${DOT_JSON}"
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run
+          printf '[]\n' > "${DOT_JSON}"
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh
+          printf '{"entries": {}}\n' > "${DOT_JSON}"
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh
+          rm -f "${TMP_HOME}/.gemini/config/plugins.json"
+          ln -s "${TMP_ROOT}/missing-dir/plugins.json" "${TMP_HOME}/.gemini/config/plugins.json"
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh
+          rm -f "${TMP_HOME}/.gemini/config/plugins.json"
+          ln -s "${TMP_HOME}/.gemini/config/plugins.json" "${TMP_HOME}/.gemini/config/plugins.json"
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh --dry-run
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh
+          BAD_HOME="${TMP_ROOT}/bad-home"
+          mkdir -p "${BAD_HOME}/.gemini"
+          printf 'not-a-dir\n' > "${BAD_HOME}/.gemini/config"
+          expect_fail env HOME="${BAD_HOME}" ./scripts/install-global.sh --dry-run
+          expect_fail env HOME="${BAD_HOME}" ./scripts/install-global.sh --uninstall
+          expect_fail env HOME="${BAD_HOME}" ./scripts/install-global.sh --dry-run --uninstall
+          rm -f "${BAD_HOME}/.gemini/config"
+          ln -s "${TMP_ROOT}/broken-config-target" "${BAD_HOME}/.gemini/config"
+          expect_fail env HOME="${BAD_HOME}" ./scripts/install-global.sh --dry-run
+          rm -rf "${BAD_HOME}/.gemini"
+          printf 'not-a-dir\n' > "${BAD_HOME}/.gemini"
+          expect_fail env HOME="${BAD_HOME}" ./scripts/install-global.sh --dry-run
+          expect_fail env HOME="" ./scripts/install-global.sh
+          expect_fail env HOME="${TMP_HOME}" ./scripts/install-global.sh --bogus

@@ -1,0 +1,10 @@
+{
+  "name": "embedded-linux-dev",
+  "version": "1.0.0",
+  "description": "Generic, product-independent end-to-end Antigravity skills and rules for embedded Linux (Linux kernel + Yocto Project): board bring-up, bootloaders, kernel, device drivers, Device Tree, Yocto build system/layers/BSP/rootfs, security, OTA updates, deployment/release, target validation, Bash scripting, Linux C/C++ libraries and applications, and multi-agent agy workflows.",
+  "author": "Wan Ahmad Zainie",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wanahmadzainie/antigravity-embedded-linux.git"
+  }
+}
