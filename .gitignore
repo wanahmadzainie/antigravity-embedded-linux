@@ -8,3 +8,7 @@ Thumbs.db
 # Temporary / local overrides
 *.local
 .env
+
+# Python bytecode
+__pycache__/
+*.py[cod]

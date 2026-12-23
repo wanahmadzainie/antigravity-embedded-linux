@@ -13,27 +13,42 @@ Deliver reproducible, verifiable, and factory-safe Yocto Project builds from
 developer benches and CI/CD pipelines to production hardware.
 
 ## 1. Development & Factory Flashing
-1. **Block Storage (`eMMC`, `SD`, `NVMe`, `USB`):**
+1. **Safety-First Pre-Flash Checks & Artifact Discovery:**
+   - Flashing can permanently erase host disks or brick targets. Before running
+     any write command, confirm board model, `MACHINE`, storage medium, exact
+     artifact path, and recovery method.
+   - Locate artifacts under the real `TMPDIR` (`tmp*/deploy/images/<machine>/`,
+     distinguishing convenience symlinks from timestamped outputs) using
+     [scripts/find_yocto_artifacts.py](./scripts/find_yocto_artifacts.py).
+   - Never guess `/dev/sdX` or `/dev/mmcblkX`: confirm removable media via
+     `lsblk` (including unplug/replug comparison), unmount auto-mounted
+     partitions first, and never flash compressed images directly unless the
+     flashing tool natively supports that compression.
+2. **Block Storage (`eMMC`, `SD`, `NVMe`, `USB`):**
    - Generate `.wic` images paired with `.wic.bmap` (`IMAGE_FSTYPES += "wic.zst wic.bmap"`)
      and flash via `bmaptool` (writes only mapped blocks while verifying source
-     block SHA-256 checksums); confirm target disk via `lsblk`, unmount
-     auto-mounted partitions before flashing, and perform post-`sync` readback
-     verification on factory/pilot runs (`bmaptool copy` does not read back
-     from the target device automatically).
+     block SHA-256 checksums), performing post-`sync` readback verification on
+     factory/pilot runs (`bmaptool copy` does not read back from the target
+     device automatically).
    - Avoid raw `dd` in scripts unless paired with explicit block-device safety
      checks (`lsblk`, refuse root disk), `conv=fsync`, and read-back checksum
      verification.
-2. **Raw Flash (`QSPI/NOR`, `NAND`, `UBI/UBIFS`):**
+3. **Raw Flash (`QSPI/NOR`, `NAND`, `UBI/UBIFS`):**
    - Use standard `mtd-utils` matching the media layer: `flashcp -v` (or
      `flash_erase` + `mtd_debug write`) for SPI-NOR, `flash_erase` +
      `nandwrite -p` for raw non-UBI NAND partitions, `ubiformat` for `.ubi`
      images (never `nandwrite`, which destroys UBI erase counters), and
      `ubiupdatevol` for UBIFS volumes, respecting bad blocks and DT/bootloader
      ECC layouts.
-3. **Network & USB Bootstrapping:**
+4. **Network, USB Bootstrapping & Serial Boot Verification:**
    - Use `TFTP` (kernel/DTB/FIT) + `NFS` rootfs for fast bring-up/kernel
-     iteration; use `fastboot`, `dfu-util`, or SoC USB bootstrap protocols for
-     automated bench/factory flashing.
+     iteration; use `fastboot`, `dfu-util`, or vendor USB loaders (e.g., NXP
+     `uuu`, `STM32CubeProgrammer` with `FlashLayout*.tsv`) per board vendor docs
+     for automated bench/factory flashing (do not assume vendor flows are
+     interchangeable across SoCs).
+   - Verify first boot on the serial console across all checkpoints: BootROM/SPL
+     handoff -> U-Boot version & boot target -> kernel cmdline & DTB name ->
+     rootfs mount -> login/service health -> network & application startup.
 
 ## 2. Secure Per-Device Provisioning
 - Never bake shared private keys, device certificates, passwords, or
@@ -64,6 +79,9 @@ developer benches and CI/CD pipelines to production hardware.
 
 ## 5. Verification Commands
 ```bash
+# Discover deploy artifacts across default or custom TMPDIR layouts
+python3 -B <skill-dir>/scripts/find_yocto_artifacts.py <build-dir> --machine <machine>
+
 # Verify target block device, unmount partitions, flash .wic with bmaptool, sync, and optionally verify readback
 lsblk /dev/<target-blkdev>
 sudo umount /dev/<target-blkdev>* 2>/dev/null || true

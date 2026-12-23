@@ -37,6 +37,16 @@ across architectures (`arm`, `arm64`, `riscv`, `x86_64`).
   not be built, tested, or reproduced.
 
 ## Yocto Project Build System, BSP & Root Filesystem
+- Check the workspace's target Yocto release (`LAYERSERIES_COMPAT`,
+  `bitbake --version`, `kas`/manifests) and local layer metadata before editing
+  or applying version-sensitive syntax; prefer primary documentation
+  (`docs.yoctoproject.org`, `docs.yoctoproject.org/bitbake/`,
+  `git.openembedded.org`, `layers.openembedded.org`) over third-party snippets,
+  and verify current LTS/CVE/security status online when asked.
+- Inspect BitBake state (`bitbake-layers`, `bitbake-getvar`/`bitbake -e`,
+  `bitbake -g`, `bitbake-diffsigs`, `oe-pkgdata-util`) before editing recipes
+  or wiping `tmp/`/`sstate-cache/`; never assume `TMPDIR` is `tmp/` or that
+  layer directory names equal `BBFILE_COLLECTIONS` names.
 - Follow the OpenEmbedded Recipe Style Guide (standard variable ordering,
   modern colon override syntax `:append`/`:remove`/`:prepend`, and Styhead 5.1+
   `UNPACKDIR` conventions where `S = "${WORKDIR}"` is disallowed and Whinlatter

@@ -9,6 +9,10 @@
 - [ ] `bbappend` files use version wildcards intentionally (`%`) or match exact
       target recipe versions with zero dangling `.bbappend` errors (avoid
       masking via `BB_DANGLINGAPPENDS_WARNONLY`)
+- [ ] `LAYERDEPENDS_<layer>` uses `BBFILE_COLLECTIONS` collection names (not
+      directory names) and `LAYERSERIES_COMPAT_<layer>` lists only tested series
+- [ ] Board RAM/storage variants (`emmc`, `nand`, `qspi`, RAM sizes) have
+      distinct machine configs/DTBs without cross-variant leakage
 - [ ] No distro-wide variables (`DISTRO_FEATURES`, `INHERIT`, global
       `IMAGE_INSTALL`) leaked into `conf/machine/*.conf`
 - [ ] Every recipe/patch includes valid `LICENSE`, `LIC_FILES_CHKSUM`, and
@@ -25,4 +29,6 @@
       `file-rdeps`, or `32bit-time` without fixing root cause (or documenting
       unavoidable prebuilt vendor binaries)
 - [ ] `yocto-check-layer` passes with zero errors
+- [ ] Newly deployed kernel/DTB artifacts under `tmp*/deploy/images/<machine>/`
+      match what the bootloader actually loads on target
 - [ ] Build succeeds from clean `sstate` / fresh `tmp/` without host-tool leaks

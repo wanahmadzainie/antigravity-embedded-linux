@@ -63,6 +63,9 @@ runtime or field recoverability.
      `ProtectKernelModules=yes`, `ProtectControlGroups=yes`,
      `MemoryDenyWriteExecute=yes`, `SystemCallFilter=@system-service`,
      `CapabilityBoundingSet=`).
+   - Enforce a default-deny host firewall policy (`nftables`/`iptables`) where
+     product requirements allow, documenting every explicitly permitted network
+     service and port.
    - In `auditd`, load rules via `augenrules --load`, place `-e 2` (immutable
      mode) strictly last in `/etc/audit/rules.d/` (e.g., `99-finalize.rules`),
      and align `admin_space_left_action`, `disk_full_action`, and
@@ -77,15 +80,26 @@ runtime or field recoverability.
      skipped by `df --local`, `/tmp` `noexec` execution).
    - Never weaken runtime availability silently: verify critical service users,
      watchdogs, and application dependencies survive every hardening change.
-2. **SBOM & CVE Triage (Yocto):**
-   - Generate SPDX SBOM (`create-spdx`) and CVE/VEX reports (`cve-check` on
-     Scarthgap 5.0–Whinlatter 5.3, offline `vex` on Styhead 5.1+, or
-     `sbom-cve-check` via `OE_FRAGMENTS += "core/yocto/sbom-cve-check"` on
-     Wrynose 6.0 LTS / `master`) for every release.
-   - Record justified exclusions using
-     `CVE_STATUS[CVE-YYYY-NNNNN] = "<detail>: <rationale>"` with valid
+2. **SBOM, License Compliance & CVE Triage (Yocto):**
+   - Generate SPDX SBOM (`create-spdx`), license manifests, and CVE/VEX reports
+     (`cve-check` on Scarthgap 5.0–Whinlatter 5.3, offline `vex` on Styhead 5.1+,
+     or `sbom-cve-check` via `OE_FRAGMENTS += "core/yocto/sbom-cve-check"` on
+     Wrynose 6.0 LTS / `master`) for every release. Keep SBOMs tied to exact
+     build configuration and source refs — never hand-edit generated SBOMs as
+     the source of truth.
+   - Explicitly distinguish **recipe name**, **source package name**,
+     **runtime/binary package name**, and **CVE product/vendor (CPE) name** —
+     never treat them as interchangeable. Verify current CVE/advisory status
+     online when triaging live vulnerabilities.
+   - Prefer recipe upgrades or upstream patch backports over exclusions; when a
+     CVE is genuinely not applicable, document whether the vulnerable code is
+     built, packaged, installed, reachable, and enabled via
+     `CVE_STATUS[CVE-YYYY-NNNNN] = "<detail>: <rationale>"` using valid
      `CVE_CHECK_STATUSMAP` keywords (e.g., `not-applicable-config`,
      `cpe-incorrect`, `fixed-version` — never deprecated `CVE_CHECK_IGNORE`).
+   - Verify `LICENSE`, `LIC_FILES_CHKSUM`, package-level license overrides, and
+     `INCOMPATIBLE_LICENSE` policies against upstream license files before
+     release.
 
 ## 4. Target Verification Commands
 ```bash

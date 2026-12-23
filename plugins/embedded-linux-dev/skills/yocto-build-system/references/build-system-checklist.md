@@ -11,9 +11,13 @@
       uses `UNPACKDIR`; Scarthgap 5.0 LTS uses `WORKDIR`)
 
 ## Caching, SDK & Automated Verification
-- [ ] `DL_DIR` and `SSTATE_DIR` preserved outside disposable `build/` trees (and
-      `SSTATE_MIRRORS` + `BB_SIGNATURE_HANDLER = "OEEquivHash"` + `BB_HASHSERVE`
-      configured for team/CI builds)
+- [ ] `DL_DIR` and `SSTATE_DIR` cached separately outside disposable `build/`
+      trees (never persist `TMPDIR`/`tmp/` as a portable CI cache), keyed by
+      Yocto release, layer lockfile, `DISTRO`, `MACHINE`/tune, libc/compiler,
+      and container image
+- [ ] `SSTATE_MIRRORS` + `BB_SIGNATURE_HANDLER = "OEEquivHash"` + `BB_HASHSERVE`
+      configured for team/CI builds, with zero mirror tokens or secrets leaked
+      into `local.conf`, caches, or CI logs
 - [ ] `INHERIT += "rm_work"` considered for disk-constrained CI runners (while
       excluding actively debugged recipes via `RM_WORK_EXCLUDE`)
 - [ ] `bitbake -c populate_sdk <image>` builds cleanly for application teams

@@ -171,6 +171,13 @@ jobs:
                       for ref_file in sorted(p for p in refs_dir.rglob("*") if p.is_file()):
                           if ref_file.resolve() not in linked_resolved:
                               sys.exit(f"ERROR: unlinked reference file {ref_file} not linked in {skill_md}")
+                  scripts_dir = sdir / "scripts"
+                  if scripts_dir.is_dir():
+                      for script_file in sorted(p for p in scripts_dir.rglob("*") if p.is_file()):
+                          if "__pycache__" in script_file.parts or script_file.suffix == ".pyc":
+                              continue
+                          if script_file.resolve() not in linked_resolved:
+                              sys.exit(f"ERROR: unlinked script file {script_file} not linked in {skill_md}")
                   total_skills += 1
 
           # Verify balanced code fences and all relative Markdown links outside fenced/inline code
@@ -191,7 +198,7 @@ jobs:
               sys.exit("ERROR: broken relative links:\n  " + "\n  ".join(broken_links))
 
           # Verify LF line endings, EOF newline, and no trailing whitespace across text files
-          text_suffixes = {".md", ".json", ".yml", ".yaml", ".sh", ".txt", ".svg", ".cfg"}
+          text_suffixes = {".md", ".json", ".yml", ".yaml", ".sh", ".py", ".txt", ".svg", ".cfg"}
           text_names = {"LICENSE", ".gitignore", ".editorconfig"}
           ws_errors = []
           for path in sorted(root.rglob("*")):
@@ -212,6 +219,98 @@ jobs:
               sys.exit("ERROR: formatting issues:\n  " + "\n  ".join(ws_errors))
 
           print(f"OK: validated {len(plugin_dirs)} plugin(s), {total_skills} skill(s), all links and formatting clean.")
+          EOF
+
+      - name: Compile and test Python skill helper scripts
+        run: |
+          python3 -B - <<'EOF'
+          import ast
+          import os
+          import pathlib
+          import subprocess
+          import sys
+          import tempfile
+
+          scripts = sorted(pathlib.Path("plugins").rglob("skills/*/scripts/*.py"))
+          assert scripts, "ERROR: expected Python helper scripts under plugins/*/skills/*/scripts/"
+          for script in scripts:
+              text = script.read_text(encoding="utf-8")
+              assert text.startswith("#!/usr/bin/env python3\n"), f"ERROR: missing python3 shebang in {script}"
+              assert os.access(script, os.X_OK), f"ERROR: {script} is not executable (+x)"
+              ast.parse(text, filename=str(script))
+              subprocess.run([sys.executable, "-B", str(script), "--help"], check=True, stdout=subprocess.DEVNULL)
+
+          def run_script(script, *args):
+              return subprocess.run(
+                  [sys.executable, "-B", str(script), *map(str, args)],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+
+          s_log = pathlib.Path("plugins/embedded-linux-dev/skills/yocto-build-debug/scripts/yocto_log_triage.py")
+          s_pkg = pathlib.Path("plugins/embedded-linux-dev/skills/yocto-rootfs-dev/scripts/find_image_package_refs.py")
+          s_art = pathlib.Path("plugins/embedded-linux-dev/skills/embedded-deploy-release/scripts/find_yocto_artifacts.py")
+
+          with tempfile.TemporaryDirectory() as td:
+              base = pathlib.Path(td)
+
+              # 1. yocto_log_triage.py: ignore healthy DEBUG lines, catch non-UTF8 ERRORs, single-file, --tail/--limit 0, symlink loops
+              b_log = base / "build-log"
+              (b_log / "tmp-glibc/work/arm/ok/1.0/temp").mkdir(parents=True)
+              (b_log / "tmp-glibc/work/arm/ok/1.0/temp/log.do_compile.1").write_text(
+                  "DEBUG: Executing shell function do_compile\nDEBUG: Shell function do_compile finished\n"
+              )
+              (b_log / "tmp-glibc/work/arm/fail/1.0/temp").mkdir(parents=True)
+              fail_log = b_log / "tmp-glibc/work/arm/fail/1.0/temp/log.do_compile.2"
+              fail_log.write_bytes(b"DEBUG: Executing shell function do_compile\nERROR: bad \xff\xfe byte\n")
+              (b_log / "tmp-glibc/work/arm/fail/1.0/temp/log.do_compile").symlink_to("log.do_compile.2")
+              (b_log / "loop").symlink_to(b_log)
+
+              r = run_script(s_log, b_log)
+              assert r.returncode == 0 and "ERROR: bad" in r.stdout and "ok/1.0" not in r.stdout, r
+              r = run_script(s_log, fail_log)
+              assert r.returncode == 0 and "ERROR: bad" in r.stdout, r
+              assert run_script(s_log, b_log, "--tail", "0").stdout == ""
+              assert run_script(s_log, b_log, "--limit", "0").stdout == ""
+              r = run_script(s_log, b_log / "missing")
+              assert r.returncode == 2 and r.stderr and not r.stdout, r
+
+              # 2. find_image_package_refs.py: ignore binary files even when ancestor dir matches SEARCH_HINTS
+              b_pkg = base / "pkgdata-ancestor"
+              (b_pkg / "deploy/images/board").mkdir(parents=True)
+              (b_pkg / "deploy/images/board/img.wic").write_bytes(b"\x00\xffbusybox\x00binary\n")
+              (b_pkg / "deploy/images/board/img.manifest").write_text("busybox armv7 1.36\n")
+              r = run_script(s_pkg, b_pkg, "busybox")
+              assert r.returncode == 0 and "img.manifest" in r.stdout and "img.wic" not in r.stdout, r
+              assert run_script(s_pkg, b_pkg, "busybox", "--limit", "0").stdout == ""
+              r = run_script(s_pkg, b_pkg / "missing", "busybox")
+              assert r.returncode == 2 and r.stderr and not r.stdout, r
+
+              # 3. find_yocto_artifacts.py: strict --machine filter, broken & dir symlinks, pruned fallback
+              b_art = base / "build-art"
+              (b_art / "tmp/deploy/images/board-a").mkdir(parents=True)
+              (b_art / "tmp/deploy/images/board-b").mkdir(parents=True)
+              (b_art / "tmp/deploy/images/board-a/core-image.wic").write_bytes(b"A" * 64)
+              (b_art / "tmp/deploy/images/board-b/core-image.wic").write_bytes(b"B" * 64)
+              (b_art / "tmp/deploy/images/board-a/broken.wic").symlink_to("missing.wic")
+              (b_art / "tmp/deploy/images/board-a/u-boot-dir").mkdir()
+              (b_art / "tmp/deploy/images/board-a/u-boot-link").symlink_to("u-boot-dir")
+              r = run_script(s_art, b_art, "--machine", "board-a")
+              assert r.returncode == 0 and "board-a/core-image.wic" in r.stdout and "board-b" not in r.stdout, r
+              assert "[BROKEN]" in r.stdout and "u-boot-link" not in r.stdout, r
+              r = run_script(s_art, b_art, "--machine", "nonexistent")
+              assert r.returncode == 1 and r.stderr and not r.stdout, r
+
+              b_nodep = base / "no-deploy"
+              (b_nodep / "downloads").mkdir(parents=True)
+              (b_nodep / "downloads/foo-1.0.tar.gz").write_bytes(b"dl")
+              (b_nodep / "work/pkg/1.0").mkdir(parents=True)
+              (b_nodep / "work/pkg/1.0/test.dtb").write_bytes(b"dtb")
+              r = run_script(s_art, b_nodep)
+              assert r.returncode == 0 and "foo-1.0.tar.gz" not in r.stdout and "test.dtb" not in r.stdout, r
+
+          print(f"OK: parsed, validated, and tested {len(scripts)} Python helper script(s).")
           EOF
 
       - name: Lint and test shell scripts

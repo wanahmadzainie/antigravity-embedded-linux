@@ -1,9 +1,11 @@
 ---
 name: yocto-rootfs-dev
 description: >-
-  Use this skill when building or optimizing a Yocto Project base OS and root
-  filesystem, customizing systemd/Busybox, iterating on recipes with devtool,
-  or generating SPDX SBOM and CVE reports.
+  Use this skill when building, analyzing, or optimizing a Yocto Project base OS
+  and root filesystem, explaining why a package is in an image, estimating image
+  size or what-if package removals, customizing systemd/Busybox, iterating on
+  recipes with devtool, or generating SPDX SBOM, license manifests, and CVE
+  reports.
 ---
 
 # Yocto Base OS, Rootfs & `devtool` Workflow
@@ -50,7 +52,21 @@ without breaking dependency boundaries.
      `CVE_CHECK_STATUSMAP` keys (`not-applicable-config`,
      `not-applicable-platform`, `cpe-incorrect`, `fixed-version`, `disputed`,
      `upstream-wontfix`, `backported-patch`) — never deprecated
-     `CVE_CHECK_IGNORE`.
+     `CVE_CHECK_IGNORE`. Distinguish recipe, source, runtime package, and CPE
+     product names; audit license manifests (`INCOMPATIBLE_LICENSE`) and keep
+     generated SBOMs tied to exact build config and source refs.
+
+## Image Analysis ("Why Is It Included?" & "What-If" Removal)
+- Never assume a package is directly listed in `IMAGE_INSTALL` — trace
+  packagegroups, `IMAGE_FEATURES`, `RDEPENDS`, `RRECOMMENDS`, and automatic
+  `shlibs` dependencies before proposing removal.
+- Scan manifests, `pkgdata`, `buildhistory`, `.dot` graphs, and layer metadata
+  quickly with [scripts/find_image_package_refs.py](./scripts/find_image_package_refs.py)
+  (`python3 -B <skill-dir>/scripts/find_image_package_refs.py <build-dir> <package>`).
+- Before pruning a package ("what-if" change), verify runtime services, scripts,
+  kernel modules, firmware, OTA/recovery paths, and whether the cleanest lever
+  is image/packagegroup removal, `PACKAGECONFIG:remove`, `BAD_RECOMMENDATIONS`,
+  or subpackage splitting.
 
 ## Fast Kernel/Driver/App Iteration with `devtool`
 ```bash
@@ -70,11 +86,17 @@ devtool finish <recipe> <path/to/meta-layer>
 - Inspect final installed packages and sizes in `build/tmp*/deploy/images/<machine>/*.manifest`
   and `buildhistory` (`INHERIT += "buildhistory"`).
 - Check variable resolution with `bitbake-getvar -r <recipe> <VAR>` (or
-  `bitbake -e <recipe>`) and file ownership with
+  `bitbake -e <recipe>`), package ownership with
+  `oe-pkgdata-util lookup-recipe <pkg>`, and file ownership with
   `oe-pkgdata-util find-path <target-path>`.
 - For custom recipes, `inherit ptest` with a `run-ptest` script and execute
   `ptest-runner` on dedicated test images (`ptest-pkgs` excluded from release
   images).
 
+For recipe creation/updates/audits, use `yocto-recipe-metadata`; for build/QA
+failures, use `yocto-build-debug`.
+
 See [references/yocto-debug-commands.md](./references/yocto-debug-commands.md)
-for common BitBake and rootfs inspection commands.
+for common BitBake and rootfs inspection commands, and
+[references/image-analysis-playbook.md](./references/image-analysis-playbook.md)
+for "why is this package in my image?" and "what-if" removal workflows.

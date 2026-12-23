@@ -17,19 +17,32 @@ enablement (separate from distro policy).
    - Set `BBFILE_COLLECTIONS`, `BBFILE_PATTERN`, `BBFILE_PRIORITY`,
      `LAYERSERIES_COMPAT_<layer>`, and `LAYERDEPENDS_<layer>` accurately for
      the target Yocto Project release series.
+   - `LAYERDEPENDS_<layer>` references **collection names** from
+     `BBFILE_COLLECTIONS`, not layer directory names; update
+     `LAYERSERIES_COMPAT_<layer>` only after testing the layer on that series.
 2. **Machine Configuration (`conf/machine/<board>.conf`):**
    - Include the appropriate architecture/SoC tune file (e.g.,
-     `conf/machine/include/<arch>/tune-<cpu>.inc` or vendor SoC `.inc`).
+     `conf/machine/include/<arch>/tune-<cpu>.inc` or vendor SoC `.inc`), and
+     factor shared SoC/family settings into `.inc` files.
+   - Keep board RAM/storage variants distinct (do not mix `board`,
+     `board-emmc`, and `board-nand` machine configs or DTBs).
    - Define `PREFERRED_PROVIDER_virtual/kernel`, `PREFERRED_PROVIDER_virtual/bootloader`,
      `KERNEL_IMAGETYPE`, `KERNEL_DEVICETREE`, `SERIAL_CONSOLES`, `MACHINE_FEATURES`,
      and `IMAGE_FSTYPES` (plus `WKS_FILE` for partitioned block media or flash
      image arguments where applicable).
 3. **Kernel Recipe / `.bbappend` (`recipes-kernel/linux/`):**
    - Use `FILESEXTRAPATHS:prepend := "${THISDIR}/files:"`.
+   - Distinguish `linux-yocto` (SCC metadata, `KERNEL_FEATURES`, fragments) from
+     vendor kernels before applying `linux-yocto`-specific conventions; verify
+     inherited classes in the active kernel recipe first.
    - Keep board patches ordered and minimal; place kernel config overrides in
      scoped `.cfg` fragments rather than replacing the full defconfig whenever
-     possible.
-   - Verify effective `.config` in `${B}/.config` after `do_configure`.
+     possible. Use `bitbake -c menuconfig virtual/kernel` +
+     `bitbake -c diffconfig virtual/kernel` only to explore/extract fragments —
+     never hand-edit generated kernel build output as a permanent fix.
+   - Verify effective `.config` in `${B}/.config` after `do_configure` and
+     confirm the bootloader loads the newly deployed DTB under
+     `tmp*/deploy/images/<machine>/` rather than a stale DTB on persistent media.
 4. **Bootloader, Firmware & Verified Boot (`recipes-bsp/`):**
    - Pin exact `SRCREV` (never `${AUTOREV}` in release layers) and tarball
      `SRC_URI[sha256sum]` hashes for U-Boot, TF-A, OpenSBI, OP-TEE, UEFI, or
@@ -43,11 +56,12 @@ enablement (separate from distro policy).
      `FIT_ADDRESS_CELLS = "2"` on 64-bit targets with load addresses > 4 GiB).
      Sign production images with protected offline/HSM keys rather than
      `FIT_GENERATE_KEYS`.
-   - Follow release-appropriate `UNPACKDIR` conventions: on Styhead 5.1+,
-     `S = "${WORKDIR}"` is disallowed — use `S = "${UNPACKDIR}/${BP}"` (or
-     `S = "${UNPACKDIR}"` for local-only files), and on Whinlatter 5.3+ drop
-     explicit `S = ".../git"` since Git unpacks into `${BP}` via
-     `BB_GIT_DEFAULT_DESTSUFFIX` (on Scarthgap 5.0 LTS, continue using
+   - Follow release-appropriate `UNPACKDIR` conventions: on Styhead 5.1–Walnascar
+     5.2, `S = "${WORKDIR}"` is disallowed — use `S = "${UNPACKDIR}/git"` for
+     Git sources, `S = "${UNPACKDIR}/${BP}"` for tarballs, or `S = "${UNPACKDIR}"`
+     for local-only files; on Whinlatter 5.3+, `S = "${WORKDIR}/..."` is an error
+     and explicit `S = ".../git"` should be dropped since Git unpacks into `${BP}`
+     via `BB_GIT_DEFAULT_DESTSUFFIX` (on Scarthgap 5.0 LTS, continue using
      `${WORKDIR}`). Keep `LIC_FILES_CHKSUM` relative to `${S}` (reference
      `${UNPACKDIR}` only for auxiliary license files fetched outside `${S}`).
 5. **Storage & Image Layouts (`wic/`):**
@@ -63,7 +77,9 @@ yocto-check-layer <path/to/meta-bsp> --dependency <dep-layer-paths> --machines <
 # 2. Lint recipe style, variable ordering, and common pitfalls (oelint-adv expects explicit file paths)
 find <path/to/meta-bsp> -type f \( -name '*.bb' -o -name '*.bbappend' -o -name '*.inc' -o -name '*.bbclass' -o -name '*.conf' \) -print0 | xargs -0 oelint-adv
 
-# 3. Verify machine parses cleanly and inspect resolved providers/DTBs
+# 3. Verify active providers, appends, and resolved machine/kernel DTBs
+MACHINE=<board> bitbake-layers show-recipes virtual/kernel
+MACHINE=<board> bitbake-layers show-appends
 MACHINE=<board> bitbake -e virtual/kernel | grep -E '^(PREFERRED_PROVIDER_virtual/(kernel|bootloader)|KERNEL_DEVICETREE|SRC_URI)='
 
 # 4. Build bootloader and kernel cleanly
