@@ -81,12 +81,11 @@ runtime or field recoverability.
    - Never weaken runtime availability silently: verify critical service users,
      watchdogs, and application dependencies survive every hardening change.
 2. **SBOM, License Compliance & CVE Triage (Yocto):**
-   - Generate SPDX SBOM (`create-spdx`), license manifests, and CVE/VEX reports
-     (`cve-check` on Scarthgap 5.0–Whinlatter 5.3, offline `vex` on Styhead 5.1+,
-     or `sbom-cve-check` via `OE_FRAGMENTS += "core/yocto/sbom-cve-check"` on
-     Wrynose 6.0 LTS / `master`) for every release. Keep SBOMs tied to exact
-     build configuration and source refs — never hand-edit generated SBOMs as
-     the source of truth.
+   - Generate SPDX SBOM, license manifests, and release-appropriate CVE/VEX
+     reports (`create-spdx` paired with `cve-check`, `vex`, or `sbom-cve-check`;
+     see `yocto-rootfs-dev` for exact release class/fragment wiring) for every
+     release. Keep SBOMs tied to exact build configuration and source refs —
+     never hand-edit generated SBOMs as the source of truth.
    - Explicitly distinguish **recipe name**, **source package name**,
      **runtime/binary package name**, and **CVE product/vendor (CPE) name** —
      never treat them as interchangeable. Verify current CVE/advisory status
@@ -95,8 +94,7 @@ runtime or field recoverability.
      CVE is genuinely not applicable, document whether the vulnerable code is
      built, packaged, installed, reachable, and enabled via
      `CVE_STATUS[CVE-YYYY-NNNNN] = "<detail>: <rationale>"` using valid
-     `CVE_CHECK_STATUSMAP` keywords (e.g., `not-applicable-config`,
-     `cpe-incorrect`, `fixed-version` — never deprecated `CVE_CHECK_IGNORE`).
+     `CVE_CHECK_STATUSMAP` keywords (never deprecated `CVE_CHECK_IGNORE`).
    - Verify `LICENSE`, `LIC_FILES_CHKSUM`, package-level license overrides, and
      `INCOMPATIBLE_LICENSE` policies against upstream license files before
      release.

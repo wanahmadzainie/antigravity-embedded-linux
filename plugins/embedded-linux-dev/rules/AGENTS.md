@@ -74,8 +74,7 @@ across architectures (`arm`, `arm64`, `riscv`, `x86_64`).
 - Apply least privilege: run target services as dedicated non-root users with
   `systemd` sandboxing, disable root SSH login and unused network services in
   production, and keep debug kernel configs (`CONFIG_KASAN`, `CONFIG_DEVMEM`)
-  and insecure `IMAGE_FEATURES` (`debug-tweaks`, `allow-empty-password`,
-  `empty-root-password`, `allow-root-login`) out of release builds.
+  and insecure `IMAGE_FEATURES` out of release builds.
 - Preserve verified/secure boot chains (signed FIT configurations with
   `required = "conf"`, TF-A/OpenSBI/UEFI CoT, read-only rootfs / `dm-verity`),
   design atomic A/B updates with bootcount rollback (never mutate live rootfs

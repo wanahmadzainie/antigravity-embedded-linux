@@ -52,9 +52,10 @@ without breaking dependency boundaries.
      `CVE_CHECK_STATUSMAP` keys (`not-applicable-config`,
      `not-applicable-platform`, `cpe-incorrect`, `fixed-version`, `disputed`,
      `upstream-wontfix`, `backported-patch`) — never deprecated
-     `CVE_CHECK_IGNORE`. Distinguish recipe, source, runtime package, and CPE
-     product names; audit license manifests (`INCOMPATIBLE_LICENSE`) and keep
-     generated SBOMs tied to exact build config and source refs.
+     `CVE_CHECK_IGNORE`. Audit license manifests (`INCOMPATIBLE_LICENSE`) and
+     keep generated SBOMs tied to exact build config and source refs (for deep
+     CVE reachability, CPE mapping, and compliance triage, use
+     `embedded-linux-security`).
 
 ## Image Analysis ("Why Is It Included?" & "What-If" Removal)
 - Never assume a package is directly listed in `IMAGE_INSTALL` — trace

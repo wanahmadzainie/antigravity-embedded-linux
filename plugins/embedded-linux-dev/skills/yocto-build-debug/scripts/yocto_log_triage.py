@@ -33,6 +33,13 @@ PATTERNS = (
     "installed but not shipped",
     "ParseError",
     "ExpansionError",
+    "fatal error:",
+    ": error:",
+    "undefined reference to",
+    "CMake Error",
+    "make: ***",
+    "FAILED:",
+    "cannot find -l",
 )
 
 SKIP_DIRS = {

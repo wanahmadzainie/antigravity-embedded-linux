@@ -23,6 +23,8 @@ antigravity-embedded-linux/
 └── plugins/
     └── embedded-linux-dev/
         ├── plugin.json
+        ├── assets/
+        │   └── logo.svg
         ├── rules/
         │   └── AGENTS.md
         └── skills/

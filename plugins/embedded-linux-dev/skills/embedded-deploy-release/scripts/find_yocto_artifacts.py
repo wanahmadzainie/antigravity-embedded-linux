@@ -101,7 +101,7 @@ def find_deploy_roots(root: Path) -> list[Path]:
             return
         if directory.name == "deploy":
             images_dir = directory / "images"
-            if images_dir.is_dir() and not images_dir.is_symlink():
+            if images_dir.is_dir():
                 found.append(images_dir)
             return
         try:
@@ -121,6 +121,15 @@ def find_deploy_roots(root: Path) -> list[Path]:
 
 def iter_artifacts(target_root: Path):
     """Yield candidate artifact files and file-symlinks while pruning SKIP_DIRS."""
+    if target_root.is_symlink():
+        if not (target_root.exists() and target_root.is_dir()) and is_artifact(target_root):
+            yield target_root
+        return
+    if target_root.is_file():
+        if is_artifact(target_root):
+            yield target_root
+        return
+
     def walk(directory: Path):
         try:
             entries = sorted(directory.iterdir(), key=lambda p: p.name)
@@ -164,6 +173,16 @@ def main() -> int:
         help="Maximum artifacts to print",
     )
     args = parser.parse_args()
+
+    if args.machine:
+        if (
+            args.machine in (".", "..")
+            or "/" in args.machine
+            or "\\" in args.machine
+            or Path(args.machine).name != args.machine
+        ):
+            print(f"Invalid machine name: {args.machine!r}", file=sys.stderr)
+            return 2
 
     root = Path(args.path).resolve()
     if not root.exists():

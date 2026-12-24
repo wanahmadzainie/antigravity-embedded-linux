@@ -1,10 +1,17 @@
 {
   "name": "embedded-linux-dev",
+  "displayName": "Embedded Linux Dev",
   "version": "1.1.0",
   "description": "Generic, product-independent end-to-end Antigravity skills and rules for embedded Linux (Linux kernel + Yocto Project): board bring-up, bootloaders, kernel, device drivers, Device Tree, Yocto build system/recipes/BitBake metadata/BSP/rootfs/build debugging, security, OTA updates, deployment/release, target validation, Bash scripting, Linux C/C++ libraries and applications, and multi-agent agy workflows.",
+  "logo": "assets/logo.svg",
   "author": "Wan Ahmad Zainie",
   "repository": {
     "type": "git",
     "url": "https://github.com/wanahmadzainie/antigravity-embedded-linux.git"
-  }
+  },
+  "suggestedPrompts": [
+    "Create a phased board bring-up plan from schematics through U-Boot OF_UPSTREAM, Device Tree validation, and minimal Linux boot",
+    "Review this Linux kernel driver for devm_*, cleanup.h, PREEMPT_RT locking, checkpatch --strict, and upstream patch readiness",
+    "Triage a Yocto/BitBake build or QA failure, audit recipes, trace rootfs package inclusion, and verify SPDX/CVE compliance"
+  ]
 }

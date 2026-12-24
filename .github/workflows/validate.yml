@@ -24,6 +24,7 @@ jobs:
           import pathlib
           import re
           import sys
+          import xml.etree.ElementTree as ET
 
           root = pathlib.Path(".").resolve()
           plugins_root = root / "plugins"
@@ -122,6 +123,20 @@ jobs:
                   logo_path = (plugin_dir / manifest["logo"]).resolve()
                   if not logo_path.is_file() or not logo_path.is_relative_to(plugin_dir.resolve()):
                       sys.exit(f"ERROR: {manifest_path} logo not found inside plugin: {manifest['logo']}")
+                  if logo_path.suffix.lower() == ".svg":
+                      svg_root = ET.fromstring(logo_path.read_text(encoding="utf-8"))
+                      for el in svg_root.iter():
+                          if any(k in el.tag.lower() for k in ("script", "foreignobject", "iframe")):
+                              sys.exit(f"ERROR: unsafe SVG tag {el.tag} in {logo_path}")
+                          for attr_k, attr_v in el.attrib.items():
+                              if "href" in attr_k.lower() and not attr_v.startswith("#"):
+                                  sys.exit(f"ERROR: external href in SVG {logo_path}: {attr_v}")
+              if "suggestedPrompts" in manifest:
+                  prompts = manifest["suggestedPrompts"]
+                  if not isinstance(prompts, list) or not all(isinstance(p, str) and p.strip() for p in prompts):
+                      sys.exit(f"ERROR: {manifest_path} suggestedPrompts must be a list of non-empty strings")
+                  if len(prompts) > 3:
+                      sys.exit(f"ERROR: {manifest_path} suggestedPrompts has {len(prompts)} entries (max 3)")
 
               rules_dir = plugin_dir / "rules"
               if rules_dir.is_dir():
@@ -263,12 +278,21 @@ jobs:
               )
               (b_log / "tmp-glibc/work/arm/fail/1.0/temp").mkdir(parents=True)
               fail_log = b_log / "tmp-glibc/work/arm/fail/1.0/temp/log.do_compile.2"
-              fail_log.write_bytes(b"DEBUG: Executing shell function do_compile\nERROR: bad \xff\xfe byte\n")
+              fail_log.write_bytes(
+                  b"DEBUG: Executing shell function do_compile\n"
+                  b"main.c:12:5: fatal error: foo.h: No such file or directory\n"
+                  b"ERROR: bad \xff\xfe byte\n"
+              )
               (b_log / "tmp-glibc/work/arm/fail/1.0/temp/log.do_compile").symlink_to("log.do_compile.2")
               (b_log / "loop").symlink_to(b_log)
 
               r = run_script(s_log, b_log)
-              assert r.returncode == 0 and "ERROR: bad" in r.stdout and "ok/1.0" not in r.stdout, r
+              assert (
+                  r.returncode == 0
+                  and "fatal error: foo.h" in r.stdout
+                  and "ERROR: bad" in r.stdout
+                  and "ok/1.0" not in r.stdout
+              ), r
               r = run_script(s_log, fail_log)
               assert r.returncode == 0 and "ERROR: bad" in r.stdout, r
               assert run_script(s_log, b_log, "--tail", "0").stdout == ""
@@ -284,13 +308,17 @@ jobs:
               r = run_script(s_pkg, b_pkg, "busybox")
               assert r.returncode == 0 and "img.manifest" in r.stdout and "img.wic" not in r.stdout, r
               assert run_script(s_pkg, b_pkg, "busybox", "--limit", "0").stdout == ""
+              r = run_script(s_pkg, b_pkg, "   ")
+              assert r.returncode == 2 and r.stderr and not r.stdout, r
               r = run_script(s_pkg, b_pkg / "missing", "busybox")
               assert r.returncode == 2 and r.stderr and not r.stdout, r
 
-              # 3. find_yocto_artifacts.py: strict --machine filter, broken & dir symlinks, pruned fallback
+              # 3. find_yocto_artifacts.py: strict --machine filter, traversal guard, symlinks, single-file, pruned fallback
               b_art = base / "build-art"
               (b_art / "tmp/deploy/images/board-a").mkdir(parents=True)
               (b_art / "tmp/deploy/images/board-b").mkdir(parents=True)
+              (b_art / "other").mkdir()
+              (b_art / "other/leaked.wic").write_bytes(b"X" * 16)
               (b_art / "tmp/deploy/images/board-a/core-image.wic").write_bytes(b"A" * 64)
               (b_art / "tmp/deploy/images/board-b/core-image.wic").write_bytes(b"B" * 64)
               (b_art / "tmp/deploy/images/board-a/broken.wic").symlink_to("missing.wic")
@@ -301,6 +329,18 @@ jobs:
               assert "[BROKEN]" in r.stdout and "u-boot-link" not in r.stdout, r
               r = run_script(s_art, b_art, "--machine", "nonexistent")
               assert r.returncode == 1 and r.stderr and not r.stdout, r
+              r = run_script(s_art, b_art, "--machine", "../../../other")
+              assert r.returncode == 2 and r.stderr and not r.stdout, r
+              r = run_script(s_art, b_art / "tmp/deploy/images/board-a/core-image.wic")
+              assert r.returncode == 0 and "core-image.wic" in r.stdout, r
+
+              b_sym = base / "build-sym-deploy"
+              (base / "shared-imgs/myboard").mkdir(parents=True)
+              (base / "shared-imgs/myboard/app.wic").write_bytes(b"S" * 32)
+              (b_sym / "tmp/deploy").mkdir(parents=True)
+              (b_sym / "tmp/deploy/images").symlink_to(base / "shared-imgs")
+              r = run_script(s_art, b_sym, "--machine", "myboard")
+              assert r.returncode == 0 and "app.wic" in r.stdout, r
 
               b_nodep = base / "no-deploy"
               (b_nodep / "downloads").mkdir(parents=True)

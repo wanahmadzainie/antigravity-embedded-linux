@@ -156,6 +156,10 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if not args.package.strip():
+        print("Package search string must not be empty", file=sys.stderr)
+        return 2
+
     root = Path(args.path).resolve()
     if not root.exists():
         print(f"Path does not exist: {root}", file=sys.stderr)
