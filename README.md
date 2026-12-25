@@ -18,8 +18,13 @@ antigravity-embedded-linux/
 ├── README.md
 ├── LICENSE
 ├── .github/workflows/validate.yml
+├── hooks/
+│   └── commit-msg
 ├── scripts/
+│   ├── check-commit-msg.py
 │   └── install-global.sh
+├── tests/
+│   └── test_check_commit_msg.py
 └── plugins/
     └── embedded-linux-dev/
         ├── plugin.json
@@ -157,14 +162,54 @@ agy --add-dir /path/to/linux \
 
 ---
 
+## Linux Kernel Commit Message Hook & Validator
+
+Enforce Linux kernel commit rules (`<subsystem>: <summary>`, subject/body wrap limits with URL/log/commit-ref exemptions, contiguous trailers, `Fixes:` format, `Co-developed-by:`/`Signed-off-by:` pairing, and standard trailer casing) locally or in CI with zero third-party dependencies.
+
+### One-Command Hook Setup
+
+**Option A — Point Git to `hooks/` (recommended, tracks updates automatically):**
+
+```bash
+git config core.hooksPath hooks
+```
+
+*(From an external kernel/BSP repository, pass the absolute path: `git config core.hooksPath /path/to/antigravity-embedded-linux/hooks`.)*
+
+**Option B — Symlink or copy into `.git/hooks/commit-msg`:**
+
+```bash
+# Symlink inside this repository (or use an absolute path from another repo)
+ln -sf ../../hooks/commit-msg .git/hooks/commit-msg
+
+# Or copy inside this repository:
+cp hooks/commit-msg .git/hooks/commit-msg
+
+# Or copy the standalone Python validator directly into any external repository:
+cp /path/to/antigravity-embedded-linux/scripts/check-commit-msg.py .git/hooks/commit-msg
+```
+
+Set `COMMIT_MSG_STRICT=1` to fail on warnings (subject > 50 chars, body > 72 chars) and validate auto-generated `Merge`/`Revert`/`fixup!`/`squash!` commits.
+
+### Validate a Commit Range (Pre-Merge / CI)
+
+```bash
+./scripts/check-commit-msg.py --git HEAD~5..HEAD
+./scripts/check-commit-msg.py --strict --git origin/master..HEAD
+```
+
+---
+
 ## Validation
 
-Validate the plugin manifest, rules, skill frontmatter, and helper scripts locally:
+Validate the plugin manifest, rules, skill frontmatter, commit-msg hook, and helper scripts locally:
 
 ```bash
 agy plugin validate --strict ./plugins/embedded-linux-dev
-bash -n ./scripts/install-global.sh
-shellcheck -x ./scripts/install-global.sh
+bash -n ./scripts/install-global.sh ./hooks/commit-msg
+shellcheck -x ./scripts/install-global.sh ./hooks/commit-msg
+python3 -B -m unittest discover -s tests -v
+./scripts/check-commit-msg.py --git HEAD~2..HEAD
 for s in plugins/embedded-linux-dev/skills/*/scripts/*.py; do python3 -B "${s}" --help >/dev/null; done
 ```
 

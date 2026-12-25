@@ -29,6 +29,10 @@
 - `Documentation/process/security-bugs.rst`
 
 ## Helpful Commands
+- Enforce commit message rules automatically via Git `commit-msg` hook or validate a commit range:
+  `git config core.hooksPath /path/to/antigravity-embedded-linux/hooks`
+  `ln -sf /path/to/antigravity-embedded-linux/hooks/commit-msg .git/hooks/commit-msg`
+  `/path/to/antigravity-embedded-linux/scripts/check-commit-msg.py --git HEAD~5..HEAD`
 - Find subsystem maintainers for a file or formatted patch series:
   `./scripts/get_maintainer.pl -f <touched/file>`
   `git format-patch -o /tmp/patches <base>..HEAD && ./scripts/get_maintainer.pl /tmp/patches/*.patch`

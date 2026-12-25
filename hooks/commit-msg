@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Git commit-msg hook enforcing Linux kernel commit message rules via
+# scripts/check-commit-msg.py.
+
+set -euo pipefail
+
+if [ "$#" -lt 1 ]; then
+    printf 'commit-msg: ERROR: missing commit message file argument\n' >&2
+    exit 2
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+    printf 'commit-msg: ERROR: python3 is required to validate commit messages\n' >&2
+    exit 2
+fi
+
+SCRIPT_SOURCE="${BASH_SOURCE[0]}"
+while [ -L "${SCRIPT_SOURCE}" ]; do
+    SCRIPT_LINK_DIR="$(cd -P -- "$(dirname -- "${SCRIPT_SOURCE}")" && pwd -P)"
+    SCRIPT_SOURCE="$(readlink -- "${SCRIPT_SOURCE}")"
+    case "${SCRIPT_SOURCE}" in
+        /*) ;;
+        *) SCRIPT_SOURCE="${SCRIPT_LINK_DIR}/${SCRIPT_SOURCE}" ;;
+    esac
+done
+HOOK_DIR="$(cd -P -- "$(dirname -- "${SCRIPT_SOURCE}")" && pwd -P)"
+
+VALIDATOR="${COMMIT_MSG_VALIDATOR:-}"
+if [ -z "${VALIDATOR}" ]; then
+    if [ -f "${HOOK_DIR}/../scripts/check-commit-msg.py" ]; then
+        VALIDATOR="${HOOK_DIR}/../scripts/check-commit-msg.py"
+    else
+        REPO_TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -n "${REPO_TOP}" ] && [ -f "${REPO_TOP}/scripts/check-commit-msg.py" ]; then
+            VALIDATOR="${REPO_TOP}/scripts/check-commit-msg.py"
+        fi
+    fi
+fi
+
+if [ -z "${VALIDATOR}" ] || [ ! -f "${VALIDATOR}" ]; then
+    printf 'commit-msg: ERROR: scripts/check-commit-msg.py not found.\n' >&2
+    printf '  Use "git config core.hooksPath hooks", symlink hooks/commit-msg,\n' >&2
+    printf '  or copy scripts/check-commit-msg.py directly to .git/hooks/commit-msg.\n' >&2
+    exit 2
+fi
+
+ARGS=()
+if [ "${COMMIT_MSG_STRICT:-0}" = "1" ]; then
+    ARGS+=(--strict)
+fi
+
+exec python3 -B "${VALIDATOR}" "${ARGS[@]}" "$1"

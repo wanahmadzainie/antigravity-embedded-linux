@@ -30,6 +30,12 @@ and verified against Linux kernel maintainer standards.
      `Tested-by:` tags on respins.
 3. **Automated Checks:**
    ```bash
+   # Enforce commit message rules locally via git hook or over a commit range
+   git config core.hooksPath /path/to/antigravity-embedded-linux/hooks
+   # Or symlink/copy: ln -sf /path/to/antigravity-embedded-linux/hooks/commit-msg .git/hooks/commit-msg
+   # Standalone pre-merge / CI check across a revision range:
+   /path/to/antigravity-embedded-linux/scripts/check-commit-msg.py --git HEAD~5..HEAD
+
    # Check a commit range directly via git (or use `b4 prep --check` for upstream series)
    ./scripts/checkpatch.pl --strict --codespell --git <base>..HEAD
 

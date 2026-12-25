@@ -214,7 +214,7 @@ jobs:
 
           # Verify LF line endings, EOF newline, and no trailing whitespace across text files
           text_suffixes = {".md", ".json", ".yml", ".yaml", ".sh", ".py", ".txt", ".svg", ".cfg"}
-          text_names = {"LICENSE", ".gitignore", ".editorconfig"}
+          text_names = {"LICENSE", ".gitignore", ".editorconfig", "commit-msg"}
           ws_errors = []
           for path in sorted(root.rglob("*")):
               if not path.is_file() or ".git" in path.parts:
@@ -352,6 +352,31 @@ jobs:
 
           print(f"OK: parsed, validated, and tested {len(scripts)} Python helper script(s).")
           EOF
+
+      - name: Validate and test commit-msg validator and hook
+        run: |
+          python3 -B - <<'EOF'
+          import ast
+          import os
+          import pathlib
+          import subprocess
+          import sys
+
+          for script in (
+              pathlib.Path("scripts/check-commit-msg.py"),
+              pathlib.Path("tests/test_check_commit_msg.py"),
+          ):
+              text = script.read_text(encoding="utf-8")
+              assert text.startswith("#!/usr/bin/env python3\n"), f"ERROR: missing python3 shebang in {script}"
+              assert os.access(script, os.X_OK), f"ERROR: {script} is not executable (+x)"
+              ast.parse(text, filename=str(script))
+
+          subprocess.run([sys.executable, "-B", "scripts/check-commit-msg.py", "--help"], check=True, stdout=subprocess.DEVNULL)
+          EOF
+          test -x hooks/commit-msg
+          bash -n hooks/commit-msg
+          shellcheck -x hooks/commit-msg
+          python3 -B -m unittest discover -s tests -v
 
       - name: Lint and test shell scripts
         run: |
